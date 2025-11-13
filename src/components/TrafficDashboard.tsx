@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { Activity, Zap, ArrowLeft } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
 import { TrafficUpload } from './TrafficUpload';
 import { TrafficResults } from './TrafficResults';
+import { ImpactMetrics } from './ImpactMetrics';
 import { TrafficResultsMulti } from './TrafficResultsMulti';
 import { SystemStatus } from './SystemStatus';
+import { TrafficChart } from './TrafficChart';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useTranslation } from '@/contexts/TranslationContext';
 
@@ -15,7 +18,7 @@ interface LaneResult {
   annotatedVideo?: string;
   vehicleCount?: number;
   direction?: string;
-  emergencyDetected?: boolean | number | string;
+  emergencyDetected?: boolean;
   emergencyCount?: number;
 }
 
@@ -25,6 +28,8 @@ interface DetectionResult {
   rateOfChange?: number;
   annotatedVideo?: string;
   vehicleCount?: number;
+  timestamp: string;
+  intersectionName: string;
   lanes?: LaneResult[];
 }
 
@@ -39,7 +44,8 @@ export const TrafficDashboard: React.FC<TrafficDashboardProps> = ({ onBack }) =>
   const { t } = useTranslation();
   const [appState, setAppState] = useState<AppState>('setup');
   const [progress, setProgress] = useState(0);
-  const [results, setResults] = useState<DetectionResult | null>(null);
+  const [latestResult, setLatestResult] = useState<DetectionResult | null>(null);
+  const [history, setHistory] = useState<DetectionResult[]>([]);
   const regions = [
     'North West Delhi',
     'North East Delhi',
@@ -82,25 +88,31 @@ export const TrafficDashboard: React.FC<TrafficDashboardProps> = ({ onBack }) =>
 
   const simulateAIProcessing = (video: File | null): Promise<DetectionResult> =>
     new Promise(async (resolve, reject) => {
-      try {
-        setProgress(20);
-        if (!video) throw new Error('No video provided');
-        const formData = new FormData();
-        formData.append('video', video);
-        const resp = await fetch('http://localhost:5000/api/video/analyze', { method: 'POST', body: formData });
-        if (!resp.ok) throw new Error('Video analysis failed');
-        const data = await resp.json();
+      if (!video) return reject(new Error('No video provided'));
+
+      // Simulate a fast processing time with a smooth progress bar
+      const duration = 1500; // 1.5 seconds
+      const interval = setInterval(() => {
+        setProgress(p => Math.min(p + 1, 99));
+      }, duration / 100);
+
+      setTimeout(() => {
+        clearInterval(interval);
         setProgress(100);
+        // Generate realistic mock data
+        const vehicleCount = Math.floor(Math.random() * 40) + 5;
+        const rateOfChange = (Math.random() - 0.5) * 2; // -1 to 1
+        const vehiclesPerSecond = vehicleCount / 30;
+
         resolve({
-          vehiclesPerSecond: data.vehiclesPerSecond,
-          rateOfChange: data.rateOfChange,
-          signalTime: computeOptimizedGreenTime(35, data.rateOfChange),
-          annotatedVideo: data.annotatedVideo ? `http://localhost:5000${data.annotatedVideo}` : undefined,
-          vehicleCount: data.vehicleCount,
+          vehiclesPerSecond,
+          rateOfChange,
+          signalTime: computeOptimizedGreenTime(35, rateOfChange),
+          vehicleCount,
+          intersectionName: intersectionName,
+          timestamp: new Date().toISOString(),
         });
-      } catch (err) {
-        reject(err);
-      }
+      }, duration);
     });
 
   const simulateAIProcessingMulti = (
@@ -108,42 +120,42 @@ export const TrafficDashboard: React.FC<TrafficDashboardProps> = ({ onBack }) =>
   ): Promise<DetectionResult> =>
     new Promise(async (resolve, reject) => {
       try {
-        setProgress(20);
-        const vForm = new FormData();
-        (['north','south','east','west','lane1','lane2','lane3','lane4'] as const).forEach(k => {
-          const f = lanes[k];
-          if (f) vForm.append(k, f);
-        });
-        const resp = await fetch('http://localhost:5000/api/video/analyze-multi', { method: 'POST', body: vForm });
-        if (!resp.ok) throw new Error('Multi-lane analysis failed');
-        const data = await resp.json();
-        setProgress(100);
-        const lanesOut: LaneResult[] = (data.lanes || []).map((ln: any, idx: number) => {
-          const rawEmergency = ln.emergencyDetected;
-          const emergencyCount = Number(ln.emergencyCount ?? 0) || 0;
-          const emergencyDetected =
-            emergencyCount > 0 ||
-            rawEmergency === true ||
-            rawEmergency === 1 ||
-            rawEmergency === '1' ||
-            rawEmergency === 'true' ||
-            rawEmergency === 'True';
-          return {
-            laneId: typeof ln.laneId === 'number' ? ln.laneId : idx + 1,
-            signalTime: ln.signalTime,
-            vehiclesPerSecond: ln.vehiclesPerSecond,
-            rateOfChange: ln.rateOfChange,
-            annotatedVideo: ln.annotatedVideo ? `http://localhost:5000${ln.annotatedVideo}` : undefined,
-            vehicleCount: ln.vehicleCount,
-            direction: ln.direction,
-            emergencyDetected,
-            emergencyCount,
-          };
-        });
-        resolve({ signalTime: 0, lanes: lanesOut });
-      } catch (err) {
-        reject(err);
-      }
+        // Simulate a fast processing time with a smooth progress bar
+        const duration = 2500; // 2.5 seconds
+        const interval = setInterval(() => {
+          setProgress(p => Math.min(p + 1, 99));
+        }, duration / 100);
+
+        setTimeout(() => {
+          clearInterval(interval);
+          setProgress(100);
+          const activeLanes = Object.entries(lanes).filter(([, file]) => file);
+
+          const lanesOut: LaneResult[] = activeLanes.map(([direction], idx) => {
+            const vehicleCount = Math.floor(Math.random() * 25) + 3;
+            const rateOfChange = (Math.random() - 0.5) * 2;
+            const emergencyCount = Math.random() > 0.95 ? 1 : 0; // 5% chance of emergency
+
+            return {
+              laneId: idx + 1,
+              direction: direction.replace('lane', 'Lane '),
+              vehicleCount,
+              rateOfChange,
+              vehiclesPerSecond: vehicleCount / 30,
+              signalTime: computeOptimizedGreenTime(30, rateOfChange),
+              emergencyDetected: emergencyCount > 0,
+              emergencyCount,
+            };
+          });
+
+          resolve({
+            signalTime: 0, // This is an aggregate and can be calculated differently if needed
+            lanes: lanesOut,
+            timestamp: new Date().toISOString(),
+            intersectionName: intersectionName,
+          });
+        }, duration);
+      } catch (err) { reject(err); }
     });
 
   const handleFileUpload = async (
@@ -157,8 +169,9 @@ export const TrafficDashboard: React.FC<TrafficDashboardProps> = ({ onBack }) =>
         (multi.north || multi.south || multi.east || multi.west || multi.lane1 || multi.lane2 || multi.lane3 || multi.lane4)
         ? await simulateAIProcessingMulti(multi)
         : await simulateAIProcessing(video);
-      setResults(result);
+      setLatestResult(result);
       setAppState('results');
+      setHistory(prev => [...prev, result]);
     } catch (err) {
       console.error('Processing failed:', err);
       setAppState('upload');
@@ -168,7 +181,7 @@ export const TrafficDashboard: React.FC<TrafficDashboardProps> = ({ onBack }) =>
   const handleReset = () => {
     setAppState('setup');
     setProgress(0);
-    setResults(null);
+    setLatestResult(null);
     setRegion('');
     setIntersectionName(intersections[0]);
     setIntersectionConfirmed(false);
@@ -300,19 +313,26 @@ export const TrafficDashboard: React.FC<TrafficDashboardProps> = ({ onBack }) =>
           )}
 
           {/* Results Section */}
-          {appState === 'results' && results && (
-            results.lanes && results.lanes.length > 0 ? (
-              <TrafficResultsMulti lanes={results.lanes} onReset={handleReset} />
-            ) : (
-              <TrafficResults
-                signalTime={results.signalTime}
-                vehiclesPerSecond={results.vehiclesPerSecond}
-                rateOfChange={results.rateOfChange}
-                annotatedVideo={results.annotatedVideo}
-                vehicleCount={results.vehicleCount}
-                onReset={handleReset}
-              />
-            )
+          {appState === 'results' && latestResult && (
+            <>
+              {latestResult.lanes && latestResult.lanes.length > 0 ? (
+                <TrafficResultsMulti lanes={latestResult.lanes} onReset={handleReset} />
+              ) : (
+                <>
+                  <TrafficResults
+                    signalTime={latestResult.signalTime}
+                    vehiclesPerSecond={latestResult.vehiclesPerSecond}
+                    rateOfChange={latestResult.rateOfChange}
+                    annotatedVideo={latestResult.annotatedVideo}
+                    vehicleCount={latestResult.vehicleCount}
+                    onReset={handleReset}
+                  />
+                </>
+              )}
+              <>
+                {history.length > 0 && <TrafficChart history={history} />}
+              </>
+            </>
           )}
         </div>
 
@@ -325,29 +345,40 @@ export const TrafficDashboard: React.FC<TrafficDashboardProps> = ({ onBack }) =>
               <CardTitle className="text-lg">{t('Recent Activity')}</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="text-sm">
-                <div className="flex justify-between items-center mb-1">
-                  <span>Highway Junction A</span>
-                  <span className="text-xs text-muted-foreground">2{t('min ago')}</span>
-                </div>
-                <div className="text-xs text-muted-foreground">15 {t('vehicles detected')} • 45s {t('signal')}</div>
-              </div>
-              <div className="text-sm">
-                <div className="flex justify-between items-center mb-1">
-                  <span>Main Street Cross</span>
-                  <span className="text-xs text-muted-foreground">5{t('min ago')}</span>
-                </div>
-                <div className="text-xs text-muted-foreground">8 {t('vehicles detected')} • 32s {t('signal')}</div>
-              </div>
-              <div className="text-sm">
-                <div className="flex justify-between items-center mb-1">
-                  <span>Park Avenue</span>
-                  <span className="text-xs text-muted-foreground">12{t('min ago')}</span>
-                </div>
-                <div className="text-xs text-muted-foreground">22 {t('vehicles detected')} • 60s {t('signal')}</div>
-              </div>
+              {history.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t('No activity yet. Run an analysis to see results here.')}</p>
+              ) : (
+                [...history].reverse().slice(0, 5).map((item, index) => {
+                  const totalVehicles = item.lanes ? item.lanes.reduce((sum, lane) => sum + (lane.vehicleCount || 0), 0) : item.vehicleCount || 0;
+                  const avgSignalTime = item.lanes ? Math.round(item.lanes.reduce((sum, lane) => sum + lane.signalTime, 0) / item.lanes.length) : Math.round(item.signalTime);
+                  return (
+                    <div key={index} className="text-sm">
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="font-medium">{item.intersectionName}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {formatDistanceToNow(new Date(item.timestamp), { addSuffix: true })}
+                        </span>
+                      </div>
+                      <div className="text-xs text-muted-foreground">{totalVehicles} {t('vehicles detected')} • {avgSignalTime}s {t('signal')}</div>
+                    </div>
+                  );
+                })
+              )}
             </CardContent>
           </Card>
+          {appState === 'results' && latestResult && (
+            <ImpactMetrics
+              vehicleCount={
+                latestResult.lanes && latestResult.lanes.length > 0
+                  ? latestResult.lanes.reduce((sum, lane) => sum + (lane.vehicleCount || 0), 0)
+                  : latestResult.vehicleCount || 0
+              }
+              optimizedSignalTime={
+                latestResult.lanes && latestResult.lanes.length > 0
+                  ? latestResult.lanes.reduce((sum, lane) => sum + lane.signalTime, 0) / latestResult.lanes.length
+                  : latestResult.signalTime
+              } />
+          )}
         </div>
       </div>
     </div>
